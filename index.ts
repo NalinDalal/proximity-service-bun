@@ -1,6 +1,6 @@
 // index.ts
 import { serve } from "bun";
-import Redis from "ioredis";
+import { createClient } from "redis";
 
 interface Business {
   id: string;
@@ -15,10 +15,13 @@ interface Business {
 }
 
 // Connect to Redis
-const redis = new Redis({
+const redis = createClient({
   host: "127.0.0.1",
   port: 6379,
 });
+
+// Connect to Redis
+await redis.connect();
 
 // Prefix keys
 const BUSINESS_KEY = "business:";
@@ -33,13 +36,17 @@ async function getBusiness(id: string): Promise<Business | null> {
 // Helper: save business to Redis
 async function saveBusiness(b: Business) {
   await redis.set(BUSINESS_KEY + b.id, JSON.stringify(b));
-  await redis.geoadd(GEO_KEY, b.lng, b.lat, b.id);
+  await redis.geoAdd(GEO_KEY, {
+    longitude: b.lng,
+    latitude: b.lat,
+    member: b.id,
+  });
 }
 
 // Helper: delete business from Redis
 async function deleteBusiness(id: string) {
   await redis.del(BUSINESS_KEY + id);
-  await redis.zrem(GEO_KEY, id);
+  await redis.zRem(GEO_KEY, id);
 }
 
 // Handlers
@@ -57,20 +64,21 @@ async function handleRequest(req: Request) {
       20,
     );
 
-    // Use Redis GEOSEARCH (or GEORADIUS)
-    const ids = await redis.georadius(
+    // Use Redis GEORADIUS
+    const results = await redis.geoRadius(
       GEO_KEY,
-      lng,
-      lat,
+      { longitude: lng, latitude: lat },
       radius,
       "km",
-      "WITHDIST",
-      "ASC",
+      {
+        WITHDIST: true,
+        SORT: "ASC",
+      },
     );
 
-    const results = await Promise.all(
-      ids.map(async ([id, distance]: [string, string]) => {
-        const business = await getBusiness(id);
+    const businessResults = await Promise.all(
+      results.map(async (result: any) => {
+        const business = await getBusiness(result.member);
         return business
           ? {
               id: business.id,
@@ -78,15 +86,18 @@ async function handleRequest(req: Request) {
               category: business.category,
               lat: business.lat,
               lng: business.lng,
-              distance: `${parseFloat(distance).toFixed(2)} km`,
+              distance: `${parseFloat(result.distance).toFixed(2)} km`,
             }
           : null;
       }),
     );
 
-    return new Response(JSON.stringify({ results: results.filter(Boolean) }), {
-      status: 200,
-    });
+    return new Response(
+      JSON.stringify({ results: businessResults.filter(Boolean) }),
+      {
+        status: 200,
+      },
+    );
   }
 
   // Get business by ID
@@ -143,4 +154,3 @@ serve({
   fetch: handleRequest,
   port: 3000,
 });
-

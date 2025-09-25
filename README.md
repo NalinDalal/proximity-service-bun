@@ -13,6 +13,18 @@ A simple proximity service for discovering nearby places such as restaurants, ho
 - In-memory storage (can be replaced with Redis/PostGIS for production)
 - Fast, low-latency API using Bun
 
+to start using it, first run an instance of redis in bg:
+
+```sh
+docker run -d --name redis-server -p 6379:6379 redis:latest
+```
+
+then run the server:
+
+```sh
+bun run index.ts
+```
+
 ## API Endpoints
 
 ### 1. Search Nearby Businesses
